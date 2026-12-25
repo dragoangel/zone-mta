@@ -97,6 +97,8 @@ paths:
             description: >-
                 The body follows the Nodemailer message fields, except that attachments can not load their content from
                 a file path or an URL: provide it as a base64 string. Answers 404 unless `api.maildrop` is enabled.
+                The message is not delivered before this answer is written. When the client has closed the connection
+                by then, the message is removed, and the client is expected to send it again.
             parameters:
                 - $ref: '#/components/parameters/AuthenticatedUser'
                 - $ref: '#/components/parameters/OriginatingIP'
@@ -142,7 +144,10 @@ paths:
         post:
             tags: [Submission]
             summary: Queue a raw RFC 822 message
-            description: The sender and the recipients are taken from the message headers. Answers 404 unless `api.maildrop` is enabled.
+            description: >-
+                The sender and the recipients are taken from the message headers. Answers 404 unless `api.maildrop` is
+                enabled. The message is not delivered before this answer is written. When the client has closed the
+                connection by then, the message is removed, and the client is expected to send it again.
             parameters:
                 - $ref: '#/components/parameters/AuthenticatedUser'
                 - $ref: '#/components/parameters/OriginatingIP'
