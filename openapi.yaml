@@ -254,6 +254,9 @@ paths:
         get:
             tags: [Queue]
             summary: List the deliveries of a zone
+            description: >-
+                Filters are combined, a delivery has to match all of them. A part match cannot use an index, so a
+                filtered listing stops after 15 seconds with an error.
             parameters:
                 - name: type
                   in: path
@@ -267,7 +270,7 @@ paths:
                   in: query
                   schema:
                       type: string
-                      enum: [id, created, queued]
+                      enum: [id, created, queued, from, recipient, response]
                       default: id
                 - name: order
                   in: query
@@ -289,6 +292,31 @@ paths:
                       minimum: 1
                       maximum: 1000
                       default: 1000
+                - name: q
+                  in: query
+                  description: Sender or recipient, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: from
+                  in: query
+                  description: Sender address, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: recipient
+                  in: query
+                  description: Recipient address, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: response
+                  in: query
+                  description: Last SMTP response of a deferred delivery, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: user
+                  in: query
+                  description: SASL user of the submitter, exact match
+                  schema:
+                      type: string
             responses:
                 '200':
                     description: The deliveries
@@ -301,6 +329,12 @@ paths:
                                         type: string
                                     type:
                                         type: string
+                                    total:
+                                        type: integer
+                                        description: Deliveries that match, over all pages; with a filter it stops at 10000
+                                    totalCapped:
+                                        type: boolean
+                                        description: '`total` stopped at 10000'
                                     list:
                                         type: array
                                         items:
@@ -822,10 +856,20 @@ components:
             properties:
                 id:
                     type: string
+                seq:
+                    type: string
                 zone:
                     type: string
+                from:
+                    type: string
+                    nullable: true
+                    description: Envelope sender, `null` for a delivery queued before it was stored
                 recipient:
                     type: string
+                user:
+                    type: string
+                    nullable: true
+                    description: SASL user of the submitter
                 created:
                     type: string
                     format: date-time
@@ -835,6 +879,10 @@ components:
                 deferred:
                     type: integer
                     description: Deferred attempts so far
+                response:
+                    type: string
+                    nullable: true
+                    description: Last SMTP response of a deferred delivery
         Delivery:
             type: object
             properties:
