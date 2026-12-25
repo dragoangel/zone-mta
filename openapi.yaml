@@ -42,7 +42,8 @@ paths:
             summary: Whether the instance can take mail
             description: >-
                 Ready once the queue is initialized, the master and every receiver process have loaded their plugins,
-                MongoDB and Redis are reachable and every component reports itself ready. A plugin reports a component
+                MongoDB is reachable and every component reports itself ready. Redis is not checked: it holds caches and
+                counters, and a plugin that cannot work without it reports that itself. A plugin reports a component
                 with `app.setReady(name, ready, reason)`.
             security: []
             responses:
@@ -57,7 +58,7 @@ paths:
                     description: >-
                         `starting` until the queue is initialized, then `not ready` with the components that hold it back.
                         A process that has not loaded its plugins yet is listed as `plugins` with the reason `loading`, a
-                        lost database connection as `mongodb` or `redis`.
+                        lost MongoDB connection as `mongodb`.
                     content:
                         application/json:
                             schema:
