@@ -3,9 +3,11 @@ info:
     title: ZoneMTA HTTP API
     description: >-
         The HTTP API of the ZoneMTA master process. With `api.basicAuth.enabled` every route except `/health`, `/ready`,
-        `/openapi.yaml`, `/openapi.json` and `/docs` requires HTTP Basic Auth with `api.basicAuth.user` and
-        `api.basicAuth.pass`.
-        Plugins can add routes of their own under `/plugin/`, they are not described here.
+        `/metrics`, `/openapi.yaml`, `/openapi.json` and `/docs` requires HTTP Basic Auth with `api.basicAuth.user` and
+        `api.basicAuth.pass`. `/metrics` is open unless `api.basicAuth.metrics.enabled` is set, and then requires
+        credentials of its own, `api.basicAuth.metrics.user` and `api.basicAuth.metrics.pass`.
+        Plugins can add routes of their own under `/plugin/`, they are not described here. Until the plugins of the
+        master process are loaded those routes answer 503.
     # replaced with the version in package.json when served
     version: '0'
 servers:
@@ -42,7 +44,8 @@ paths:
             summary: Whether the instance can take mail
             description: >-
                 Ready once the queue is initialized, the master and every receiver process have loaded their plugins,
-                MongoDB and Redis are reachable and every component reports itself ready. A plugin reports a component
+                MongoDB is reachable and every component reports itself ready. Redis is not checked: it holds caches and
+                counters, and a plugin that cannot work without it reports that itself. A plugin reports a component
                 with `app.setReady(name, ready, reason)`.
             security: []
             responses:
@@ -57,7 +60,7 @@ paths:
                     description: >-
                         `starting` until the queue is initialized, then `not ready` with the components that hold it back.
                         A process that has not loaded its plugins yet is listed as `plugins` with the reason `loading`, a
-                        lost database connection as `mongodb` or `redis`.
+                        lost MongoDB connection as `mongodb`.
                     content:
                         application/json:
                             schema:
@@ -71,6 +74,9 @@ paths:
         get:
             tags: [Probes]
             summary: Metrics for Prometheus
+            security:
+                - {}
+                - metricsAuth: []
             responses:
                 '200':
                     description: The metrics in the Prometheus text format
@@ -91,6 +97,8 @@ paths:
             description: >-
                 The body follows the Nodemailer message fields, except that attachments can not load their content from
                 a file path or an URL: provide it as a base64 string. Answers 404 unless `api.maildrop` is enabled.
+                The message is not delivered before this answer is written. When the client has closed the connection
+                by then, the message is removed, and the client is expected to send it again.
             parameters:
                 - $ref: '#/components/parameters/AuthenticatedUser'
                 - $ref: '#/components/parameters/OriginatingIP'
@@ -129,14 +137,17 @@ paths:
                 '500':
                     $ref: '#/components/responses/NotQueued'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
                 default:
                     $ref: '#/components/responses/HookRefusal'
     /send-raw:
         post:
             tags: [Submission]
             summary: Queue a raw RFC 822 message
-            description: The sender and the recipients are taken from the message headers. Answers 404 unless `api.maildrop` is enabled.
+            description: >-
+                The sender and the recipients are taken from the message headers. Answers 404 unless `api.maildrop` is
+                enabled. The message is not delivered before this answer is written. When the client has closed the
+                connection by then, the message is removed, and the client is expected to send it again.
             parameters:
                 - $ref: '#/components/parameters/AuthenticatedUser'
                 - $ref: '#/components/parameters/OriginatingIP'
@@ -155,7 +166,7 @@ paths:
                 '500':
                     $ref: '#/components/responses/NotQueued'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
                 default:
                     $ref: '#/components/responses/HookRefusal'
     /store/{id}:
@@ -180,7 +191,7 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
     /zones:
         get:
             tags: [Queue]
@@ -243,6 +254,9 @@ paths:
         get:
             tags: [Queue]
             summary: List the deliveries of a zone
+            description: >-
+                Filters are combined, a delivery has to match all of them. A part match cannot use an index, so a
+                filtered listing stops after 15 seconds with an error.
             parameters:
                 - name: type
                   in: path
@@ -256,7 +270,7 @@ paths:
                   in: query
                   schema:
                       type: string
-                      enum: [id, created, queued]
+                      enum: [id, created, queued, from, recipient, response]
                       default: id
                 - name: order
                   in: query
@@ -278,6 +292,31 @@ paths:
                       minimum: 1
                       maximum: 1000
                       default: 1000
+                - name: q
+                  in: query
+                  description: Sender or recipient, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: from
+                  in: query
+                  description: Sender address, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: recipient
+                  in: query
+                  description: Recipient address, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: response
+                  in: query
+                  description: Last SMTP response of a deferred delivery, a part of the value ignoring case
+                  schema:
+                      type: string
+                - name: user
+                  in: query
+                  description: SASL user of the submitter, exact match
+                  schema:
+                      type: string
             responses:
                 '200':
                     description: The deliveries
@@ -290,6 +329,12 @@ paths:
                                         type: string
                                     type:
                                         type: string
+                                    total:
+                                        type: integer
+                                        description: Deliveries that match, over all pages; with a filter it stops at 10000
+                                    totalCapped:
+                                        type: boolean
+                                        description: '`total` stopped at 10000'
                                     list:
                                         type: array
                                         items:
@@ -622,6 +667,10 @@ components:
             type: http
             scheme: basic
             description: '`api.basicAuth.user` and `api.basicAuth.pass`, required only with `api.basicAuth.enabled`'
+        metricsAuth:
+            type: http
+            scheme: basic
+            description: '`api.basicAuth.metrics.user` and `api.basicAuth.metrics.pass`, required only with `api.basicAuth.metrics.enabled`'
     parameters:
         QueueId:
             name: id
@@ -727,14 +776,21 @@ components:
                     schema:
                         $ref: '#/components/schemas/Error'
                     example: { error: Failed to queue message }
-        IntakeTimeout:
-            description: The upload took longer than `queue.maxIntakeTime`, try again later
+        Unavailable:
+            description: >-
+                Try again later: the queue is not set up or the plugins of the master process are not loaded yet
+                (`Not ready, try again later`), or the upload took longer than `queue.maxIntakeTime`
             content:
                 application/json:
                     schema:
                         $ref: '#/components/schemas/Error'
         HookRefusal:
             description: An `api:mail` hook refused the message with a status of its own, 4xx or 5xx
+            headers:
+                Retry-After:
+                    description: Seconds to wait before trying again, when the hook gave them
+                    schema:
+                        type: integer
             content:
                 application/json:
                     schema:
@@ -800,10 +856,20 @@ components:
             properties:
                 id:
                     type: string
+                seq:
+                    type: string
                 zone:
                     type: string
+                from:
+                    type: string
+                    nullable: true
+                    description: Envelope sender, `null` for a delivery queued before it was stored
                 recipient:
                     type: string
+                user:
+                    type: string
+                    nullable: true
+                    description: SASL user of the submitter
                 created:
                     type: string
                     format: date-time
@@ -813,6 +879,10 @@ components:
                 deferred:
                     type: integer
                     description: Deferred attempts so far
+                response:
+                    type: string
+                    nullable: true
+                    description: Last SMTP response of a deferred delivery
         Delivery:
             type: object
             properties:
