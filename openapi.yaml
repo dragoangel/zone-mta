@@ -6,7 +6,8 @@ info:
         `/metrics`, `/openapi.yaml`, `/openapi.json` and `/docs` requires HTTP Basic Auth with `api.basicAuth.user` and
         `api.basicAuth.pass`. `/metrics` is open unless `api.basicAuth.metrics.enabled` is set, and then requires
         credentials of its own, `api.basicAuth.metrics.user` and `api.basicAuth.metrics.pass`.
-        Plugins can add routes of their own under `/plugin/`, they are not described here.
+        Plugins can add routes of their own under `/plugin/`, they are not described here. Until the plugins of the
+        master process are loaded those routes answer 503.
     # replaced with the version in package.json when served
     version: '0'
 servers:
@@ -134,7 +135,7 @@ paths:
                 '500':
                     $ref: '#/components/responses/NotQueued'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
                 default:
                     $ref: '#/components/responses/HookRefusal'
     /send-raw:
@@ -160,7 +161,7 @@ paths:
                 '500':
                     $ref: '#/components/responses/NotQueued'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
                 default:
                     $ref: '#/components/responses/HookRefusal'
     /store/{id}:
@@ -185,7 +186,7 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                 '503':
-                    $ref: '#/components/responses/IntakeTimeout'
+                    $ref: '#/components/responses/Unavailable'
     /zones:
         get:
             tags: [Queue]
@@ -736,8 +737,10 @@ components:
                     schema:
                         $ref: '#/components/schemas/Error'
                     example: { error: Failed to queue message }
-        IntakeTimeout:
-            description: The upload took longer than `queue.maxIntakeTime`, try again later
+        Unavailable:
+            description: >-
+                Try again later: the queue is not set up or the plugins of the master process are not loaded yet
+                (`Not ready, try again later`), or the upload took longer than `queue.maxIntakeTime`
             content:
                 application/json:
                     schema:
