@@ -752,6 +752,11 @@ components:
                         $ref: '#/components/schemas/Error'
         HookRefusal:
             description: An `api:mail` hook refused the message with a status of its own, 4xx or 5xx
+            headers:
+                Retry-After:
+                    description: Seconds to wait before trying again, when the hook gave them
+                    schema:
+                        type: integer
             content:
                 application/json:
                     schema:
