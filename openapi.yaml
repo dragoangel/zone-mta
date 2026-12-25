@@ -3,8 +3,9 @@ info:
     title: ZoneMTA HTTP API
     description: >-
         The HTTP API of the ZoneMTA master process. With `api.basicAuth.enabled` every route except `/health`, `/ready`,
-        `/openapi.yaml`, `/openapi.json` and `/docs` requires HTTP Basic Auth with `api.basicAuth.user` and
-        `api.basicAuth.pass`.
+        `/metrics`, `/openapi.yaml`, `/openapi.json` and `/docs` requires HTTP Basic Auth with `api.basicAuth.user` and
+        `api.basicAuth.pass`. `/metrics` is open unless `api.basicAuth.metrics.enabled` is set, and then requires
+        credentials of its own, `api.basicAuth.metrics.user` and `api.basicAuth.metrics.pass`.
         Plugins can add routes of their own under `/plugin/`, they are not described here.
     # replaced with the version in package.json when served
     version: '0'
@@ -72,6 +73,9 @@ paths:
         get:
             tags: [Probes]
             summary: Metrics for Prometheus
+            security:
+                - {}
+                - metricsAuth: []
             responses:
                 '200':
                     description: The metrics in the Prometheus text format
@@ -623,6 +627,10 @@ components:
             type: http
             scheme: basic
             description: '`api.basicAuth.user` and `api.basicAuth.pass`, required only with `api.basicAuth.enabled`'
+        metricsAuth:
+            type: http
+            scheme: basic
+            description: '`api.basicAuth.metrics.user` and `api.basicAuth.metrics.pass`, required only with `api.basicAuth.metrics.enabled`'
     parameters:
         QueueId:
             name: id
